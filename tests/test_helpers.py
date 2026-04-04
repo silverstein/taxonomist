@@ -8,6 +8,7 @@ runs on the user's machine, independent of WordPress.
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'lib'))
 from helpers import (
     aggregate_results,
     calculate_batch_size,
+    check_largest_batch,
     parse_change_log,
     resolve_category_export_row,
     split_into_batches,
@@ -67,7 +69,6 @@ class TestSplitIntoBatches(unittest.TestCase):
         self.assertEqual(len(batches), 3)
         self.assertEqual(len(batches[0]), 1)
 
-
     def test_auto_batch_size(self):
         """When batch_size is None, it's calculated from content."""
         posts = [{'id': i, 'content': 'short'} for i in range(100)]
@@ -86,18 +87,17 @@ class TestCheckLargestBatch(unittest.TestCase):
         self.test_dir = tempfile.mkdtemp()
 
     def tearDown(self):
-        import shutil
         shutil.rmtree(self.test_dir)
 
     def test_empty_dir(self):
-        from helpers import check_largest_batch
+
         ok, largest, size = check_largest_batch(self.test_dir)
         self.assertTrue(ok)
         self.assertIsNone(largest)
         self.assertEqual(size, 0)
 
     def test_single_file(self):
-        from helpers import check_largest_batch
+
         path = os.path.join(self.test_dir, 'batch-000.json')
         with open(path, 'w') as f:
             f.write('x' * 100)
@@ -108,7 +108,7 @@ class TestCheckLargestBatch(unittest.TestCase):
         self.assertEqual(size, 100)
 
     def test_multiple_files(self):
-        from helpers import check_largest_batch
+
         for i, size in enumerate([50, 150, 100]):
             path = os.path.join(self.test_dir, f'batch-{i:03d}.json')
             with open(path, 'w') as f:
@@ -120,7 +120,7 @@ class TestCheckLargestBatch(unittest.TestCase):
         self.assertEqual(size, 150)
 
     def test_exceeds_limit(self):
-        from helpers import check_largest_batch
+
         path = os.path.join(self.test_dir, 'batch-000.json')
         with open(path, 'w') as f:
             f.write('x' * 300)
@@ -137,7 +137,6 @@ class TestMaxBatchTokensEnv(unittest.TestCase):
     def test_env_override(self):
         # We need to reload helpers to pick up the env var change
         # since it's set at the module level.
-        import os
         import importlib
         import helpers
         

@@ -54,6 +54,10 @@ timestamp	term_id	name	slug	description	count	merged_into
 wp term create category "Name" --slug=slug --description="..."
 # REST API
 curl -X POST -u user:pass {url}/wp-json/wp/v2/categories -d '{"name":"...","slug":"...","description":"..."}'
+# WordPress.com API
+curl -X POST -H 'Authorization: Bearer TOKEN' \
+  --data-urlencode 'name=Name' --data-urlencode 'description=...' \
+  'https://public-api.wordpress.com/rest/v1.1/sites/SITE_ID/categories/new'
 ```
 
 ### Merge Categories
@@ -111,16 +115,6 @@ curl -X POST -H 'Authorization: Bearer TOKEN' \
 
 For WordPress.com post updates, resolve the exported category IDs to their
 exact exported names first, then send those names in the `categories` param.
-
-### Create Category
-```bash
-# WP-CLI
-wp term create category "Name" --slug=slug --description="..."
-# WordPress.com API
-curl -X POST -H 'Authorization: Bearer TOKEN' \
-  --data-urlencode 'name=Name' --data-urlencode 'description=...' \
-  'https://public-api.wordpress.com/rest/v1.1/sites/SITE_ID/categories/new'
-```
 
 ### Update Category
 

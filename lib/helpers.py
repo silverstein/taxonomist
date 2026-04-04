@@ -211,7 +211,7 @@ def aggregate_results(results_dir):
             batch = json.load(f)
             for post in batch:
                 post_id = post.get('post_id')
-                if isinstance(post_id, int):
+                if _is_strict_int(post_id):
                     suggestions_by_post_id[post_id] = post
                 else:
                     unkeyed_suggestions.append(post)
