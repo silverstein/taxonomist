@@ -393,6 +393,38 @@ class TestValidateExport(unittest.TestCase):
         errors = validate_export(posts)
         self.assertTrue(any('"category_ids" must contain only ints' in e for e in errors))
 
+    def test_bool_rejected_as_post_id(self):
+        posts = [
+            {
+                'post_id': True,
+                'title': 'Test',
+                'date': '2024-01-01 00:00:00',
+                'content': 'Hello',
+                'categories': ['Tech'],
+                'category_ids': [1],
+                'category_slugs': ['tech'],
+                'url': 'https://example.com/test',
+            }
+        ]
+        errors = validate_export(posts)
+        self.assertTrue(any('"post_id" should be int' in e for e in errors))
+
+    def test_bool_rejected_in_category_ids(self):
+        posts = [
+            {
+                'post_id': 1,
+                'title': 'Test',
+                'date': '2024-01-01 00:00:00',
+                'content': 'Hello',
+                'categories': ['Tech'],
+                'category_ids': [True],
+                'category_slugs': ['tech'],
+                'url': 'https://example.com/test',
+            }
+        ]
+        errors = validate_export(posts)
+        self.assertTrue(any('"category_ids" must contain only ints' in e for e in errors))
+
 
 class TestValidateSuggestions(unittest.TestCase):
     """Tests for suggestion JSON format validation."""
@@ -428,6 +460,16 @@ class TestValidateSuggestions(unittest.TestCase):
         data = [{'post_id': 1, 'cats': [10], 'new_cats': ['ml', 7]}]
         errors = validate_suggestions(data)
         self.assertTrue(any('"new_cats" must contain only strings' in e for e in errors))
+
+    def test_bool_rejected_as_post_id(self):
+        data = [{'post_id': True, 'cats': [10]}]
+        errors = validate_suggestions(data)
+        self.assertTrue(any('"post_id" must be int' in e for e in errors))
+
+    def test_bool_rejected_in_cats(self):
+        data = [{'post_id': 1, 'cats': [True, False]}]
+        errors = validate_suggestions(data)
+        self.assertTrue(any('"cats" must contain only ints' in e for e in errors))
 
 
 class TestValidateBackup(unittest.TestCase):
@@ -510,6 +552,33 @@ class TestWpUrlencode(unittest.TestCase):
         self.assertIn('items%5B%5D%5Bname%5D=A', result)
         self.assertIn('items%5B%5D%5Bname%5D=B', result)
 
+    def test_integer_values(self):
+        result = wp_urlencode({'count': 42})
+        self.assertEqual(result, 'count=42')
+
+    def test_bool_values_as_php_ints(self):
+        result = wp_urlencode({'flag': True, 'off': False})
+        self.assertIn('flag=1', result)
+        self.assertIn('off=0', result)
+
+    def test_none_value_as_empty_string(self):
+        result = wp_urlencode({'field': None})
+        self.assertEqual(result, 'field=')
+
+    def test_special_chars_encoded(self):
+        result = wp_urlencode({'q': 'a=b&c=d'})
+        # Ampersand and equals must be percent-encoded in values.
+        self.assertNotIn('&c', result)
+        self.assertIn('a%3Db%26c%3Dd', result)
+
+    def test_rejects_non_dict(self):
+        with self.assertRaises(TypeError):
+            wp_urlencode([1, 2, 3])
+
+    def test_rejects_bytes_value(self):
+        with self.assertRaises(TypeError):
+            wp_urlencode({'data': b'binary'})
+
 
 class TestResolveCategoryExportRow(unittest.TestCase):
     """Tests for exact category resolution from exported metadata."""
@@ -573,6 +642,33 @@ class TestResolveCategoryExportRow(unittest.TestCase):
         ]
         with self.assertRaisesRegex(ValueError, 'Duplicate slug'):
             resolve_category_export_row(categories, slug='files-subscriptions-ios')
+
+    def test_matching_term_id_and_slug(self):
+        """Both identifiers provided and resolve to the same row."""
+        category = resolve_category_export_row(
+            self.categories, term_id=101, slug='files-subscriptions-ios',
+        )
+        self.assertEqual(category['term_id'], 101)
+
+    def test_empty_categories_list(self):
+        with self.assertRaises(KeyError):
+            resolve_category_export_row([], term_id=101)
+
+    def test_rejects_non_list_categories(self):
+        with self.assertRaises(ValueError):
+            resolve_category_export_row({'term_id': 1}, term_id=1)
+
+    def test_no_identifiers_raises(self):
+        with self.assertRaisesRegex(ValueError, 'Provide term_id or slug'):
+            resolve_category_export_row(self.categories)
+
+    def test_rejects_string_term_id(self):
+        with self.assertRaises(TypeError):
+            resolve_category_export_row(self.categories, term_id='101')
+
+    def test_rejects_bool_term_id(self):
+        with self.assertRaises(TypeError):
+            resolve_category_export_row(self.categories, term_id=True)
 
 
 class TestParseChangeLog(unittest.TestCase):

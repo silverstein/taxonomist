@@ -15,6 +15,11 @@ import urllib.parse
 from collections import Counter
 
 
+def _is_strict_int(value):
+    """Check if value is an int but not a bool (bool is a subclass of int)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 # Token limit for agent Read tool. Override via TAXONOMIST_MAX_BATCH_TOKENS env var.
 # Default 8000 gives headroom under the typical 10K limit. The export agent
 # should call probe_read_limit() to discover the actual limit at runtime and
@@ -37,7 +42,14 @@ def wp_urlencode(params):
 
     Returns:
         URL-encoded string.
+
+    Raises:
+        TypeError: If params is not a dict, or if a leaf value is not a
+            scalar type (str, int, float).
     """
+    if not isinstance(params, dict):
+        raise TypeError(f'params must be a dict, got {type(params).__name__}')
+
     flattened = []
 
     def flatten(obj, prefix=''):
@@ -49,8 +61,17 @@ def wp_urlencode(params):
             for v in obj:
                 # Recurse for list items to handle nested structures (key[][subkey]).
                 flatten(v, f'{prefix}[]')
-        else:
+        elif isinstance(obj, bool):
+            # PHP expects "1"/"0" for booleans, not "True"/"False".
+            flattened.append((prefix, '1' if obj else '0'))
+        elif isinstance(obj, (str, int, float)):
             flattened.append((prefix, str(obj)))
+        elif obj is None:
+            flattened.append((prefix, ''))
+        else:
+            raise TypeError(
+                f'Unsupported value type {type(obj).__name__} for key "{prefix}"'
+            )
 
     flatten(params)
     return urllib.parse.urlencode(flattened)
@@ -242,6 +263,13 @@ def validate_export(posts):
         for field, expected_type in required_fields.items():
             if field not in post:
                 errors.append(f'Post ID {post.get("post_id", f"index {i}")}: missing "{field}"')
+            elif field == 'post_id':
+                # Reject booleans — isinstance(True, int) is True in Python.
+                if not _is_strict_int(post[field]):
+                    errors.append(
+                        f'Post ID {post.get("post_id", f"index {i}")}: '
+                        f'"post_id" should be int, got {type(post[field]).__name__}'
+                    )
             elif not isinstance(post[field], expected_type):
                 errors.append(
                     f'Post ID {post.get("post_id", f"index {i}")}: '
@@ -256,7 +284,7 @@ def validate_export(posts):
                     f'"{field}" must contain only strings'
                 )
 
-        if isinstance(post.get('category_ids'), list) and any(not isinstance(v, int) for v in post['category_ids']):
+        if isinstance(post.get('category_ids'), list) and any(not _is_strict_int(v) for v in post['category_ids']):
             errors.append(
                 f'Post ID {post.get("post_id", f"index {i}")}: '
                 f'"category_ids" must contain only ints'
@@ -288,13 +316,13 @@ def validate_suggestions(suggestions):
             continue
         if 'post_id' not in entry:
             errors.append(f'Entry at index {i}: missing "post_id"')
-        elif not isinstance(entry['post_id'], int):
+        elif not _is_strict_int(entry['post_id']):
             errors.append(f'Entry at index {i}: "post_id" must be int')
         if 'cats' not in entry:
             errors.append(f'Post ID {entry.get("post_id", f"index {i}")}: missing "cats"')
         elif not isinstance(entry['cats'], list):
             errors.append(f'Post ID {entry.get("post_id", f"index {i}")}: "cats" must be list')
-        elif any(not isinstance(cat, int) for cat in entry['cats']):
+        elif any(not _is_strict_int(cat) for cat in entry['cats']):
             errors.append(f'Post ID {entry.get("post_id", f"index {i}")}: "cats" must contain only ints')
         if 'new_cats' in entry:
             if not isinstance(entry['new_cats'], list):
@@ -377,6 +405,11 @@ def resolve_category_export_row(categories, *, term_id=None, slug=None, name=Non
     """
     if not isinstance(categories, list):
         raise ValueError('categories must be a list of exported category objects')
+
+    if term_id is not None and not _is_strict_int(term_id):
+        raise TypeError(f'term_id must be int, got {type(term_id).__name__}')
+    if slug is not None and not isinstance(slug, str):
+        raise TypeError(f'slug must be str, got {type(slug).__name__}')
 
     if term_id is None and slug is None:
         if name:

@@ -171,9 +171,24 @@ $changes     = 0;
 $skipped     = 0;
 $error_count = 0;
 
-foreach ( $suggestions as $suggestion ) {
-	$current_post_id = isset( $suggestion['post_id'] ) ? $suggestion['post_id'] : $suggestion['id'];
-	$suggested_refs  = isset( $suggestion['cats'] ) ? $suggestion['cats'] : array();
+foreach ( $suggestions as $idx => $suggestion ) {
+	if ( isset( $suggestion['post_id'] ) ) {
+		$current_post_id = $suggestion['post_id'];
+	} elseif ( isset( $suggestion['id'] ) ) {
+		$current_post_id = $suggestion['id'];
+	} else {
+		WP_CLI::warning( 'Suggestion at index ' . $idx . ' has no post_id or id — skipping.' );
+		++$error_count;
+		continue;
+	}
+
+	if ( ! is_int( $current_post_id ) || $current_post_id <= 0 ) {
+		WP_CLI::warning( 'Invalid post_id at index ' . $idx . ': ' . wp_json_encode( $current_post_id ) . ' — skipping.' );
+		++$error_count;
+		continue;
+	}
+
+	$suggested_refs = isset( $suggestion['cats'] ) ? $suggestion['cats'] : array();
 
 	if ( empty( $suggested_refs ) ) {
 		++$skipped;
@@ -204,10 +219,16 @@ foreach ( $suggestions as $suggestion ) {
 		}
 	}
 
-	// Suggestions are already term IDs — cast to int for safety.
+	// Suggestions are already validated as term IDs by the pre-flight check.
+	// Cast to int defensively; skip any that would become 0 (invalid).
 	$suggested_ids = array();
 	foreach ( $suggested_refs as $ref ) {
-		$suggested_ids[] = (int) $ref;
+		$id = (int) $ref;
+		if ( $id <= 0 ) {
+			WP_CLI::warning( 'Skipping invalid term ID ' . wp_json_encode( $ref ) . ' for post ' . $current_post_id );
+			continue;
+		}
+		$suggested_ids[] = $id;
 	}
 
 	// Merge: union of kept existing + new suggestions.
